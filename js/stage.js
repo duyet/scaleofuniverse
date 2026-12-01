@@ -125,7 +125,7 @@ function plateFor(id) {
   img.onerror = function () {
     plate.failed = true;
   };
-  img.src = "img/plates/" + id + ".png?v=6";
+  img.src = "img/plates/" + id + ".png?v=7";
   plates[id] = plate;
   return plate;
 }
