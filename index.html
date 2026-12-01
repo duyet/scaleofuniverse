@@ -6,7 +6,7 @@
   <meta name="description" content="Zoom smoothly from the Planck length, 10⁻³⁵ metres, out to the observable universe, near 10²⁷ metres." />
   <meta name="theme-color" content="#12110e" />
   <title>Scale — 10⁻³⁵ m to 10²⁷ m</title>
-  <link rel="stylesheet" href="css/site.css" />
+  <link rel="stylesheet" href="css/site.css?v=5" />
 </head>
 <body>
   <canvas id="stage" aria-hidden="true"></canvas>
@@ -27,7 +27,7 @@
     </div>
   </header>
 
-  <p id="hint">Scroll to zoom. Shift-drag, or two fingers, to look around in 3D.</p>
+  <p id="hint">Drag to look around in 3D. Scroll or pinch to zoom.</p>
   <p id="gap" hidden></p>
 
   <aside id="card" aria-live="polite">
@@ -64,11 +64,12 @@
     </div>
   </div>
 
-  <script src="js/objects.js"></script>
-  <script src="js/glyphs.js"></script>
-  <script src="js/camera.js"></script>
-  <script src="js/stage.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/main.js"></script>
+  <script src="vendor/d3.min.js?v=5" data-cfasync="false"></script>
+  <script src="js/objects.js?v=5" data-cfasync="false"></script>
+  <script src="js/glyphs.js?v=5" data-cfasync="false"></script>
+  <script src="js/camera.js?v=5" data-cfasync="false"></script>
+  <script src="js/stage.js?v=5" data-cfasync="false"></script>
+  <script src="js/ui.js?v=5" data-cfasync="false"></script>
+  <script src="js/main.js?v=5" data-cfasync="false"></script>
 </body>
 </html>

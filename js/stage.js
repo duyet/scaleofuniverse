@@ -70,11 +70,13 @@ function ringHits(x, y, r, w, h) {
 }
 
 var sprites = {};
+var plates = {};
+var depthToPersp = d3.scaleLinear().domain([-1.6, 0, 1.6]).range([1.45, 1, 0.55]).clamp(true);
 
 function placeObject(ux, uy, logDiff, zScale) {
   var x = ux * zScale;
   var y = uy * zScale;
-  var z = logDiff * Math.max(zScale, 0.35);
+  var z = logDiff * Math.max(zScale, 1.15);
   var cyaw = Math.cos(VIEW.yaw);
   var syaw = Math.sin(VIEW.yaw);
   var x1 = x * cyaw + z * syaw;
@@ -83,10 +85,37 @@ function placeObject(ux, uy, logDiff, zScale) {
   var sp = Math.sin(VIEW.pitch);
   var y1 = y * cp - z1 * sp;
   var z2 = y * sp + z1 * cp;
-  var persp = 1 / (1 + (z2 - z) * 0.045);
-  if (persp < 0.4) persp = 0.4;
-  if (persp > 2.2) persp = 2.2;
-  return { x: x1 * persp, y: y1 * persp, z: z2, z0: z };
+  var persp = depthToPersp(z2 - z);
+  return { x: x1 * persp, y: y1 * persp, z: z2, z0: z, persp: persp };
+}
+
+var PLATE_SKIP = {
+  planck: 1,
+  neutrino: 1,
+  "lhc-proton": 1,
+  quark: 1,
+  gamma: 1,
+  "light-minute": 1,
+  au: 1,
+  "light-year": 1
+};
+
+function plateFor(id) {
+  if (PLATE_SKIP[id]) return { ready: false, failed: true };
+  var plate = plates[id];
+  if (plate) return plate;
+  var img = new Image();
+  plate = { img: img, ready: false, failed: false };
+  img.onload = function () {
+    plate.ready = true;
+    if (typeof requestRender === "function") requestRender();
+  };
+  img.onerror = function () {
+    plate.failed = true;
+  };
+  img.src = "img/plates/" + id + ".png?v=5";
+  plates[id] = plate;
+  return plate;
 }
 
 function spriteFor(obj) {
@@ -149,15 +178,17 @@ function drawStage() {
   STAGE.cx = cx;
   STAGE.cy = cy;
 
+  var focusNow = currentFocus();
   var list = [];
   for (var n = 0; n < OBJECTS.length; n++) {
     var o = OBJECTS[n];
     var logDiff = Math.log10(o.metres) - CAMERA.x;
     if (logDiff < -2.7 || logDiff > 1.3) continue;
     var z = Math.pow(10, logDiff);
-    var radius = (comfort * z) / 2;
-    if (radius < 1.2) continue;
+    var measured = (comfort * Math.pow(10, logDiff)) / 2;
+    if (measured < 1.2) continue;
     var placed = placeObject(o.ux, o.uy, logDiff, z);
+    var radius = o.id === focusNow.id ? measured : measured * placed.persp;
     var px = cx + placed.x * spread;
     var py = cy + placed.y * spread;
     var limb = logDiff > 0.18;
@@ -192,29 +223,43 @@ function drawStage() {
   ctx.lineJoin = "round";
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  var focusNow = currentFocus();
   for (var k = 0; k < list.length; k++) {
     var item = list[k];
     ctx.save();
-    ctx.globalAlpha = item.limb ? Math.min(0.8, item.a) : item.a;
     if (item.limb) {
+      ctx.globalAlpha = Math.min(0.8, item.a);
       ctx.beginPath();
       ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2);
       ctx.strokeStyle = item.obj.ink;
       ctx.lineWidth = 1.5;
       ctx.stroke();
-    } else if (item.obj.id === focusNow.id) {
-      ctx.translate(item.x, item.y);
-      var painter = PAINTERS[item.obj.glyph] || PAINTERS.point;
-      painter(ctx, item.r, item.obj);
     } else {
-      var sprite = spriteFor(item.obj);
-      ctx.drawImage(sprite, item.x - item.r, item.y - item.r, item.r * 2, item.r * 2);
+      ctx.save();
+      ctx.translate(item.x, item.y + item.r * 0.62);
+      ctx.scale(1, 0.22);
+      ctx.beginPath();
+      ctx.arc(0, 0, item.r * 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = "#000";
+      ctx.globalAlpha = 0.22 * item.a;
+      ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = item.a;
+      var plate = plateFor(item.obj.id);
+      if (plate.ready) {
+        ctx.drawImage(plate.img, item.x - item.r, item.y - item.r, item.r * 2, item.r * 2);
+      } else if (item.obj.id === focusNow.id) {
+        ctx.translate(item.x, item.y);
+        var painter = PAINTERS[item.obj.glyph] || PAINTERS.point;
+        painter(ctx, item.r, item.obj);
+      } else {
+        var sprite = spriteFor(item.obj);
+        ctx.drawImage(sprite, item.x - item.r, item.y - item.r, item.r * 2, item.r * 2);
+      }
     }
     ctx.restore();
   }
 
-  var focus = currentFocus();
+  var focus = focusNow;
   var focusItem = null;
   for (var f = 0; f < list.length; f++) {
     if (list[f].obj.id === focus.id) focusItem = list[f];

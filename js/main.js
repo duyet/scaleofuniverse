@@ -8,15 +8,11 @@ initStage();
 initUI();
 
 var hashId = location.hash.replace("#", "");
-if (BY_ID[hashId]) {
-  CAMERA.x = Math.log10(1.7);
-  CAMERA.target = CAMERA.x;
-  flyTo(hashId);
-} else {
-  CAMERA.x = Math.log10(1.7);
-  CAMERA.target = CAMERA.x;
-  history.replaceState(null, "", "#human");
-}
+if (!BY_ID[hashId]) hashId = "human";
+CAMERA.x = Math.log10(BY_ID[hashId].metres);
+CAMERA.target = CAMERA.x;
+pinned = hashId;
+if (location.hash !== "#" + hashId) history.replaceState(null, "", "#" + hashId);
 
 drawStage();
 updateChrome();

@@ -403,11 +403,12 @@ function frame(now) {
   var dt = Math.min(48, now - lastFrame);
   lastFrame = now;
   var moving = cameraTick(dt, now);
+  var drifting = driftView(now);
   if (STAGE.w < 2) resizeStage();
   drawStage();
   updateChrome();
   markPips();
-  if (moving || dragging) {
+  if (moving || dragging || drifting) {
     requestAnimationFrame(frame);
   } else {
     loopOn = false;
@@ -459,6 +460,7 @@ function initUI() {
     CAMERA.x = x;
     CAMERA.target = x;
     releasePinIfFar();
+    syncZoom();
     requestRender();
   });
   function endDrag(e) {
@@ -478,15 +480,20 @@ function initUI() {
   STAGE.canvas.addEventListener("pointerup", onStageUp);
   STAGE.canvas.addEventListener("pointercancel", onStageUp);
   STAGE.canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-  STAGE.canvas.addEventListener("wheel", function (e) {
-    e.preventDefault();
-    stopTour();
-    dismissHint();
-    cancelTween();
-    setTarget(CAMERA.target + wheelDecades(e), false);
-    releasePinIfFar();
-    requestRender();
-  }, { passive: false });
+  var stageZoom = d3.zoom()
+    .filter(function (event) { return event.type === "wheel"; })
+    .wheelDelta(function (event) { return wheelDecades(event) / Math.LN2; })
+    .scaleExtent([Math.exp(CAMERA.min - x0), Math.exp(CAMERA.max - x0)])
+    .on("zoom", function (event) {
+      stopTour();
+      dismissHint();
+      cancelTween();
+      setTarget(kToX(event.transform.k), false);
+      releasePinIfFar();
+      requestRender();
+    });
+  d3.select(STAGE.canvas).call(stageZoom).on("dblclick.zoom", null);
+  syncZoom();
 
   window.addEventListener("keydown", onKey);
   window.addEventListener("hashchange", function () {
@@ -505,7 +512,7 @@ function onStageDown(e) {
   STAGE.canvas.setPointerCapture(e.pointerId);
   if (!pinch) pinch = { pointers: {}, moved: false };
   pinch.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-  stagePointer = { x: e.clientX, y: e.clientY, moved: false, orbit: e.button === 2 || e.shiftKey };
+  stagePointer = { x: e.clientX, y: e.clientY, moved: false };
 }
 
 function pinchPoints() {
@@ -516,14 +523,6 @@ function pinchDistance() {
   var pts = pinchPoints();
   if (pts.length < 2) return 0;
   return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-}
-
-function pinchCentroid() {
-  var pts = pinchPoints();
-  return {
-    x: (pts[0].x + pts[1].x) / 2,
-    y: (pts[0].y + pts[1].y) / 2
-  };
 }
 
 function onStageMove(e) {
@@ -539,9 +538,6 @@ function onStageMove(e) {
     cancelTween();
     setTarget(CAMERA.target - Math.log10(nextDist / prevDist), false);
     releasePinIfFar();
-    var c1 = pinchCentroid();
-    if (pinch.centroid) orbitBy(c1.x - pinch.centroid.x, c1.y - pinch.centroid.y);
-    pinch.centroid = c1;
     pinch.moved = true;
     requestRender();
     return;
@@ -550,18 +546,10 @@ function onStageMove(e) {
   var dx = e.clientX - stagePointer.x;
   var dy = e.clientY - stagePointer.y;
   if (Math.hypot(dx, dy) > 6) stagePointer.moved = true;
-  if (e.shiftKey || (e.buttons & 2)) stagePointer.orbit = true;
   if (stagePointer.moved && Object.keys(pinch.pointers).length === 1) {
     stopTour();
     dismissHint();
-    if (stagePointer.orbit) {
-      orbitBy(dx, dy);
-    } else {
-      cancelTween();
-      var delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-      setTarget(CAMERA.target + delta * 0.0045, false);
-      releasePinIfFar();
-    }
+    orbitBy(dx, dy);
     stagePointer.x = e.clientX;
     stagePointer.y = e.clientY;
     requestRender();

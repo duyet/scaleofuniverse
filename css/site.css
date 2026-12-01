@@ -121,7 +121,7 @@ kbd {
   text-shadow: 0 1px 8px rgba(12, 11, 9, 0.95);
 }
 
-#hint { bottom: 112px; }
+#hint { top: 132px; left: 28px; bottom: auto; }
 
 #gap { bottom: 88px; color: var(--ink); }
 
@@ -378,7 +378,7 @@ kbd {
     bottom: 76px;
     max-height: 38vh;
   }
-  #hint, #gap {
+  #gap {
     left: 14px;
     right: 14px;
     top: 108px;
