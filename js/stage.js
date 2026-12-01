@@ -1,0 +1,280 @@
+var STAGE = {
+  canvas: null,
+  ctx: null,
+  drawn: [],
+  w: 1,
+  h: 1,
+  wash: [18, 17, 14],
+  cx: 0,
+  cy: 0
+};
+
+var BANDS = [
+  { max: -24, name: "Quantum", rgb: [28, 22, 32] },
+  { max: -15, name: "Particles", rgb: [20, 26, 34] },
+  { max: -10, name: "Atoms", rgb: [18, 30, 28] },
+  { max: -6, name: "Molecules", rgb: [30, 26, 20] },
+  { max: -3, name: "Cells", rgb: [34, 24, 22] },
+  { max: 3, name: "Everyday", rgb: [30, 26, 20] },
+  { max: 7, name: "Worlds", rgb: [20, 28, 32] },
+  { max: 12, name: "Solar system", rgb: [34, 26, 18] },
+  { max: 21, name: "Stars and galaxies", rgb: [18, 22, 36] },
+  { max: Infinity, name: "Cosmic web", rgb: [16, 24, 30] }
+];
+
+function bandAt(x) {
+  for (var i = 0; i < BANDS.length; i++) {
+    if (x < BANDS[i].max) return BANDS[i];
+  }
+  return BANDS[BANDS.length - 1];
+}
+
+function initStage() {
+  STAGE.canvas = document.getElementById("stage");
+  STAGE.ctx = STAGE.canvas.getContext("2d");
+  resizeStage();
+}
+
+function resizeStage() {
+  var c = STAGE.canvas;
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  STAGE.w = c.clientWidth || window.innerWidth;
+  STAGE.h = c.clientHeight || window.innerHeight;
+  c.width = Math.max(1, Math.round(STAGE.w * dpr));
+  c.height = Math.max(1, Math.round(STAGE.h * dpr));
+  STAGE.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function circleHits(x, y, r, w, h) {
+  var nx = Math.max(0, Math.min(w, x));
+  var ny = Math.max(0, Math.min(h, y));
+  var dx = x - nx;
+  var dy = y - ny;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function ringHits(x, y, r, w, h) {
+  var corners = [[0, 0], [w, 0], [0, h], [w, h]];
+  var inside = 0;
+  for (var i = 0; i < 4; i++) {
+    var dx = corners[i][0] - x;
+    var dy = corners[i][1] - y;
+    if (dx * dx + dy * dy <= r * r) inside++;
+  }
+  if (inside > 0 && inside < 4) return true;
+  var nx = Math.max(0, Math.min(w, x));
+  var ny = Math.max(0, Math.min(h, y));
+  var dist = Math.hypot(x - nx, y - ny);
+  if (inside === 0) return Math.abs(dist - r) < Math.hypot(w, h) * 0.15 + 24;
+  return false;
+}
+
+function fadeAlpha(r) {
+  return r < 2 ? 0 : Math.max(0, Math.min(1, (r - 2) / 16));
+}
+
+function drawStage() {
+  var ctx = STAGE.ctx;
+  var w = STAGE.w;
+  var h = STAGE.h;
+  var band = bandAt(CAMERA.x);
+  var wash = STAGE.wash;
+  for (var i = 0; i < 3; i++) wash[i] += (band.rgb[i] - wash[i]) * 0.08;
+
+  var g = ctx.createRadialGradient(w * 0.42, h * 0.45, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+  g.addColorStop(0, "rgb(" + wash[0].toFixed(0) + "," + wash[1].toFixed(0) + "," + wash[2].toFixed(0) + ")");
+  g.addColorStop(1, "#0c0b09");
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  var vmin = Math.min(w, h);
+  var comfort = vmin * 0.30;
+  var wide = w >= 800;
+  var cx = w * (wide ? 0.4 : 0.5);
+  var cy = h * (wide ? 0.47 : 0.4);
+  var spread = vmin * 0.50;
+  STAGE.cx = cx;
+  STAGE.cy = cy;
+
+  var list = [];
+  for (var n = 0; n < OBJECTS.length; n++) {
+    var o = OBJECTS[n];
+    var logDiff = Math.log10(o.metres) - CAMERA.x;
+    if (logDiff < -2.7 || logDiff > 1.3) continue;
+    var z = Math.pow(10, logDiff);
+    var radius = (comfort * z) / 2;
+    if (radius < 1.2) continue;
+    var px = cx + o.ux * spread * z;
+    var py = cy + o.uy * spread * z;
+    var limb = logDiff > 0.18;
+    if (limb) {
+      if (!ringHits(px, py, radius, w, h)) continue;
+    } else if (!circleHits(px, py, radius, w, h)) {
+      continue;
+    }
+    var alpha = fadeAlpha(radius);
+    if (limb) alpha = Math.max(alpha, 0.55);
+    if (alpha < 0.04) continue;
+    list.push({ obj: o, x: px, y: py, r: radius, a: alpha, logDiff: logDiff, limb: limb });
+  }
+  var limbItems = [];
+  for (var li = 0; li < list.length; li++) {
+    if (list[li].limb) limbItems.push(list[li]);
+  }
+  if (limbItems.length > 2) {
+    limbItems.sort(function (a, b) { return a.logDiff - b.logDiff; });
+    var keepLimb = {};
+    keepLimb[limbItems[0].obj.id] = 1;
+    keepLimb[limbItems[1].obj.id] = 1;
+    list = list.filter(function (item) { return !item.limb || keepLimb[item.obj.id]; });
+  }
+  list.sort(function (a, b) { return b.r - a.r; });
+
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (var k = 0; k < list.length; k++) {
+    var item = list[k];
+    ctx.save();
+    ctx.globalAlpha = item.limb ? Math.min(0.8, item.a) : item.a;
+    if (item.limb) {
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2);
+      ctx.strokeStyle = item.obj.ink;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      ctx.translate(item.x, item.y);
+      var painter = PAINTERS[item.obj.glyph] || PAINTERS.point;
+      painter(ctx, item.r, item.obj);
+    }
+    ctx.restore();
+  }
+
+  var focus = currentFocus();
+  var focusItem = null;
+  for (var f = 0; f < list.length; f++) {
+    if (list[f].obj.id === focus.id) focusItem = list[f];
+  }
+  if (focusItem && !focusItem.limb && focusItem.r < vmin * 1.2) {
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = "#c4a574";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(focusItem.x, focusItem.y, focusItem.r + 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  var nearestD = Math.abs(Math.log10(focus.metres) - CAMERA.x);
+  if (nearestD > 0.35) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(196,165,116,0.55)";
+    ctx.setLineDash([3, 7]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, comfort / 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawLabels(ctx, list, focus, w, h, wide);
+  STAGE.drawn = list;
+}
+
+function drawLabels(ctx, list, focus, w, h, wide) {
+  var cells = {};
+  var labeled = list.filter(function (item) {
+    return !item.limb && item.r > 22 && item.r < Math.min(w, h) * 0.9 && item.a > 0.45;
+  });
+  labeled.sort(function (a, b) {
+    if (a.obj.id === focus.id) return -1;
+    if (b.obj.id === focus.id) return 1;
+    return Math.abs(a.logDiff) - Math.abs(b.logDiff);
+  });
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.font = "500 14px Palatino, Georgia, serif";
+  var limitX = wide ? w - 340 : w - 12;
+  for (var i = 0; i < labeled.length; i++) {
+    var item = labeled[i];
+    var text = item.obj.name;
+    var tw = ctx.measureText(text).width;
+    var spots = [
+      { x: item.x, y: item.y - item.r - 10 },
+      { x: item.x, y: item.y + item.r + 22 },
+      { x: item.x + item.r + tw / 2 + 12, y: item.y + 4 },
+      { x: item.x - item.r - tw / 2 - 12, y: item.y + 4 }
+    ];
+    var spot = null;
+    for (var s = 0; s < spots.length; s++) {
+      if (labelBlocked(spots[s].x, spots[s].y, tw, list, item, limitX)) continue;
+      if (!claimLabel(cells, spots[s].x - tw / 2, spots[s].y - 16, tw, 18)) continue;
+      spot = spots[s];
+      break;
+    }
+    if (!spot) continue;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(12,11,9,0.88)";
+    ctx.strokeText(text, spot.x, spot.y);
+    ctx.fillStyle = item.obj.id === focus.id ? "#c4a574" : "rgba(235,228,214,0.92)";
+    ctx.fillText(text, spot.x, spot.y);
+  }
+}
+
+function labelBlocked(x, y, tw, list, self, limitX) {
+  var left = x - tw / 2;
+  var top = y - 16;
+  var right = left + tw;
+  var bottom = top + 18;
+  if (left < 12 || right > limitX || top < 56) return true;
+  for (var i = 0; i < list.length; i++) {
+    var d = list[i];
+    if (d === self || d.limb || d.r < 4) continue;
+    var cx = Math.max(left, Math.min(d.x, right));
+    var cy = Math.max(top, Math.min(d.y, bottom));
+    var pad = d.r + 6;
+    if ((cx - d.x) * (cx - d.x) + (cy - d.y) * (cy - d.y) < pad * pad) return true;
+  }
+  return false;
+}
+
+function claimLabel(cells, x, y, w, h) {
+  var x0 = Math.floor(x / 20);
+  var y0 = Math.floor(y / 20);
+  var x1 = Math.floor((x + w) / 20);
+  var y1 = Math.floor((y + h) / 20);
+  for (var ix = x0; ix <= x1; ix++) {
+    for (var iy = y0; iy <= y1; iy++) {
+      if (cells[ix + "," + iy]) return false;
+    }
+  }
+  for (var jx = x0; jx <= x1; jx++) {
+    for (var jy = y0; jy <= y1; jy++) cells[jx + "," + jy] = 1;
+  }
+  return true;
+}
+
+function hitTest(px, py) {
+  var vmin = Math.min(STAGE.w, STAGE.h);
+  var best = null;
+  var bestR = Infinity;
+  var drawn = STAGE.drawn;
+  for (var i = 0; i < drawn.length; i++) {
+    var d = drawn[i];
+    if (d.a < 0.2) continue;
+    var dist = Math.hypot(px - d.x, py - d.y);
+    if (!d.limb && d.r < vmin * 1.15) {
+      if (dist <= d.r + 10 && d.r < bestR) {
+        best = d.obj;
+        bestR = d.r;
+      }
+    } else if (d.limb && Math.abs(dist - d.r) < 16 && d.r < bestR) {
+      best = d.obj;
+      bestR = d.r;
+    }
+  }
+  return best;
+}

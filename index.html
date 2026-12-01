@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Zoom smoothly from the Planck length, 10⁻³⁵ metres, out to the observable universe, near 10²⁷ metres." />
+  <meta name="theme-color" content="#12110e" />
+  <title>Scale — 10⁻³⁵ m to 10²⁷ m</title>
+  <link rel="stylesheet" href="css/site.css" />
+</head>
+<body>
+  <canvas id="stage" aria-hidden="true"></canvas>
+
+  <header>
+    <div class="brand">
+      <h1>Scale</h1>
+      <p class="tag">From the Planck length to the observable universe.</p>
+      <div class="tools">
+        <button id="btn-you" type="button">You</button>
+        <button id="btn-search" type="button">Search <kbd>/</kbd></button>
+        <button id="btn-tour" type="button">Tour</button>
+      </div>
+    </div>
+    <div class="readout-wrap">
+      <p id="readout" aria-live="polite">10<sup>0.23</sup> m</p>
+      <p id="prefix">metres</p>
+    </div>
+  </header>
+
+  <p id="hint">Scroll to move through 62 powers of ten.</p>
+  <p id="gap" hidden></p>
+
+  <aside id="card" aria-live="polite">
+    <div id="card-body">
+      <p id="card-eyebrow" class="eyebrow"></p>
+      <h2 id="card-name"></h2>
+      <p id="card-size" class="size"></p>
+      <p id="card-human" class="human"></p>
+      <p id="card-measure" class="measure"></p>
+      <p id="card-light"></p>
+      <p id="card-versus"></p>
+      <p id="card-blurb"></p>
+      <div id="card-links" class="links"></div>
+      <a id="card-source" class="source" href="" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+    <p class="lineage">After Powers of Ten, 1977.</p>
+  </aside>
+
+  <div id="ruler">
+    <div id="ruler-track">
+      <div id="ticks"></div>
+      <div id="pips"></div>
+      <div id="thumb" role="slider" tabindex="0" aria-valuemin="-35.2" aria-valuemax="27.2" aria-label="Scale exponent"></div>
+    </div>
+  </div>
+
+  <div id="search" hidden>
+    <div class="search-panel" role="dialog" aria-modal="true" aria-label="Search the scale">
+      <div class="search-head">
+        <input id="q" type="search" placeholder="Search the scale" autocomplete="off" />
+        <button id="search-close" type="button">Close</button>
+      </div>
+      <ul id="results"></ul>
+    </div>
+  </div>
+
+  <script src="js/objects.js"></script>
+  <script src="js/glyphs.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/stage.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
