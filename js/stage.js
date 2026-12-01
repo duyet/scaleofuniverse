@@ -69,6 +69,40 @@ function ringHits(x, y, r, w, h) {
   return false;
 }
 
+var sprites = {};
+
+function placeObject(ux, uy, logDiff, zScale) {
+  var x = ux * zScale;
+  var y = uy * zScale;
+  var z = logDiff * Math.max(zScale, 0.35);
+  var cyaw = Math.cos(VIEW.yaw);
+  var syaw = Math.sin(VIEW.yaw);
+  var x1 = x * cyaw + z * syaw;
+  var z1 = -x * syaw + z * cyaw;
+  var cp = Math.cos(VIEW.pitch);
+  var sp = Math.sin(VIEW.pitch);
+  var y1 = y * cp - z1 * sp;
+  var z2 = y * sp + z1 * cp;
+  var persp = 1 / (1 + (z2 - z) * 0.045);
+  if (persp < 0.4) persp = 0.4;
+  if (persp > 2.2) persp = 2.2;
+  return { x: x1 * persp, y: y1 * persp, z: z2, z0: z };
+}
+
+function spriteFor(obj) {
+  var cached = sprites[obj.id];
+  if (cached) return cached;
+  var size = 256;
+  var c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  var g = c.getContext("2d");
+  g.translate(size / 2, size / 2);
+  (PAINTERS[obj.glyph] || PAINTERS.point)(g, size / 2, obj);
+  sprites[obj.id] = c;
+  return c;
+}
+
 function fadeAlpha(r) {
   return r < 2 ? 0 : Math.max(0, Math.min(1, (r - 2) / 16));
 }
@@ -123,8 +157,9 @@ function drawStage() {
     var z = Math.pow(10, logDiff);
     var radius = (comfort * z) / 2;
     if (radius < 1.2) continue;
-    var px = cx + o.ux * spread * z;
-    var py = cy + o.uy * spread * z;
+    var placed = placeObject(o.ux, o.uy, logDiff, z);
+    var px = cx + placed.x * spread;
+    var py = cy + placed.y * spread;
     var limb = logDiff > 0.18;
     if (limb) {
       if (!ringHits(px, py, radius, w, h)) continue;
@@ -134,7 +169,11 @@ function drawStage() {
     var alpha = fadeAlpha(radius);
     if (limb) alpha = Math.max(alpha, 0.55);
     if (alpha < 0.04) continue;
-    list.push({ obj: o, x: px, y: py, r: radius, a: alpha, logDiff: logDiff, limb: limb });
+    if (VIEW.yaw || VIEW.pitch) {
+      var rel = (placed.z0 - placed.z) / Math.max(0.5, Math.abs(placed.z0));
+      alpha *= Math.max(0.55, Math.min(1, 0.88 + rel * 0.2));
+    }
+    list.push({ obj: o, x: px, y: py, r: radius, a: alpha, logDiff: logDiff, limb: limb, depth: placed.z });
   }
   var limbItems = [];
   for (var li = 0; li < list.length; li++) {
@@ -147,10 +186,13 @@ function drawStage() {
     keepLimb[limbItems[1].obj.id] = 1;
     list = list.filter(function (item) { return !item.limb || keepLimb[item.obj.id]; });
   }
-  list.sort(function (a, b) { return b.r - a.r; });
+  list.sort(function (a, b) { return b.depth - a.depth; });
 
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  var focusNow = currentFocus();
   for (var k = 0; k < list.length; k++) {
     var item = list[k];
     ctx.save();
@@ -161,10 +203,13 @@ function drawStage() {
       ctx.strokeStyle = item.obj.ink;
       ctx.lineWidth = 1.5;
       ctx.stroke();
-    } else {
+    } else if (item.obj.id === focusNow.id) {
       ctx.translate(item.x, item.y);
       var painter = PAINTERS[item.obj.glyph] || PAINTERS.point;
       painter(ctx, item.r, item.obj);
+    } else {
+      var sprite = spriteFor(item.obj);
+      ctx.drawImage(sprite, item.x - item.r, item.y - item.r, item.r * 2, item.r * 2);
     }
     ctx.restore();
   }

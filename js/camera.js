@@ -6,6 +6,13 @@ var CAMERA = {
   tween: null
 };
 
+var VIEW = { yaw: 0, pitch: 0 };
+
+function orbitBy(dx, dy) {
+  VIEW.yaw = Math.max(-0.95, Math.min(0.95, VIEW.yaw + dx * 0.005));
+  VIEW.pitch = Math.max(-0.55, Math.min(0.55, VIEW.pitch + dy * 0.004));
+}
+
 var reducedMotion = false;
 var pinned = null;
 

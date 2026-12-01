@@ -477,6 +477,7 @@ function initUI() {
   STAGE.canvas.addEventListener("pointermove", onStageMove);
   STAGE.canvas.addEventListener("pointerup", onStageUp);
   STAGE.canvas.addEventListener("pointercancel", onStageUp);
+  STAGE.canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   STAGE.canvas.addEventListener("wheel", function (e) {
     e.preventDefault();
     stopTour();
@@ -504,13 +505,25 @@ function onStageDown(e) {
   STAGE.canvas.setPointerCapture(e.pointerId);
   if (!pinch) pinch = { pointers: {}, moved: false };
   pinch.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-  stagePointer = { x: e.clientX, y: e.clientY, moved: false };
+  stagePointer = { x: e.clientX, y: e.clientY, moved: false, orbit: e.button === 2 || e.shiftKey };
+}
+
+function pinchPoints() {
+  return Object.keys(pinch.pointers).map(function (k) { return pinch.pointers[k]; });
 }
 
 function pinchDistance() {
-  var pts = Object.keys(pinch.pointers).map(function (k) { return pinch.pointers[k]; });
+  var pts = pinchPoints();
   if (pts.length < 2) return 0;
   return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+function pinchCentroid() {
+  var pts = pinchPoints();
+  return {
+    x: (pts[0].x + pts[1].x) / 2,
+    y: (pts[0].y + pts[1].y) / 2
+  };
 }
 
 function onStageMove(e) {
@@ -526,6 +539,9 @@ function onStageMove(e) {
     cancelTween();
     setTarget(CAMERA.target - Math.log10(nextDist / prevDist), false);
     releasePinIfFar();
+    var c1 = pinchCentroid();
+    if (pinch.centroid) orbitBy(c1.x - pinch.centroid.x, c1.y - pinch.centroid.y);
+    pinch.centroid = c1;
     pinch.moved = true;
     requestRender();
     return;
@@ -534,13 +550,18 @@ function onStageMove(e) {
   var dx = e.clientX - stagePointer.x;
   var dy = e.clientY - stagePointer.y;
   if (Math.hypot(dx, dy) > 6) stagePointer.moved = true;
+  if (e.shiftKey || (e.buttons & 2)) stagePointer.orbit = true;
   if (stagePointer.moved && Object.keys(pinch.pointers).length === 1) {
     stopTour();
     dismissHint();
-    cancelTween();
-    var delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-    setTarget(CAMERA.target + delta * 0.0045, false);
-    releasePinIfFar();
+    if (stagePointer.orbit) {
+      orbitBy(dx, dy);
+    } else {
+      cancelTween();
+      var delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      setTarget(CAMERA.target + delta * 0.0045, false);
+      releasePinIfFar();
+    }
     stagePointer.x = e.clientX;
     stagePointer.y = e.clientY;
     requestRender();
@@ -583,6 +604,14 @@ function onKey(e) {
     return;
   }
   if (e.key === "Escape") { stopTour(); return; }
+  if (e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    var ox = e.key === "ArrowRight" ? 36 : e.key === "ArrowLeft" ? -36 : 0;
+    var oy = e.key === "ArrowDown" ? 28 : e.key === "ArrowUp" ? -28 : 0;
+    orbitBy(ox, oy);
+    requestRender();
+    e.preventDefault();
+    return;
+  }
   if (e.key === "ArrowRight") {
     stopTour();
     dismissHint();
