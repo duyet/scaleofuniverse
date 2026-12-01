@@ -36,21 +36,79 @@ function strokeCircle(ctx, r, color, width) {
   ctx.stroke();
 }
 
+function hexRgb(hex) {
+  var h = String(hex || "#888").replace("#", "");
+  if (h.length < 6) return [136, 136, 136];
+  var n = parseInt(h.slice(0, 6), 16);
+  if (!isFinite(n)) return [136, 136, 136];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbOf(c, a) {
+  if (a == null) return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+  return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")";
+}
+
+function mixRgb(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t)
+  ];
+}
+
+function shade(hex, t) {
+  var c = hexRgb(hex);
+  if (t >= 0) return mixRgb(c, [255, 250, 242], Math.min(1, t));
+  return mixRgb(c, [18, 14, 10], Math.min(1, -t));
+}
+
 function paperWash(ctx, r, paper) {
-  var g = ctx.createRadialGradient(-r * 0.32, -r * 0.38, r * 0.05, r * 0.08, r * 0.12, r * 1.05);
-  g.addColorStop(0, "rgba(255,250,242,0.82)");
+  var g = ctx.createLinearGradient(-r * 0.7, -r * 0.85, r * 0.75, r * 0.9);
+  g.addColorStop(0, rgbOf(shade(paper, 0.5)));
   g.addColorStop(0.42, paper);
-  g.addColorStop(1, paper);
+  g.addColorStop(1, rgbOf(shade(paper, -0.42)));
   return g;
 }
 
-function highlightArc(ctx, r) {
-  ctx.beginPath();
-  ctx.strokeStyle = "rgba(255,248,236,0.72)";
-  ctx.lineWidth = Math.max(1.1, Math.min(r * 0.05, 5));
+function fillTone(ctx, r, hex) {
+  ctx.fillStyle = paperWash(ctx, r, hex);
+  ctx.fill();
+  ctx.strokeStyle = rgbOf(shade(hex, -0.55));
+  ctx.lineWidth = Math.max(0.6, glyphWidth(r) * 0.32);
+  ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.arc(0, 0, r * 0.62, Math.PI * 1.15, Math.PI * 1.72);
   ctx.stroke();
+}
+
+function formLight(ctx, radius, glow) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.globalCompositeOperation = "multiply";
+  var g = ctx.createLinearGradient(-radius * 0.85, -radius * 0.9, radius * 0.8, radius * 0.95);
+  if (glow) {
+    g.addColorStop(0, "rgb(255,252,240)");
+    g.addColorStop(0.42, "rgb(255,220,170)");
+    g.addColorStop(0.78, "rgb(190,96,28)");
+    g.addColorStop(1, "rgb(110,36,8)");
+  } else {
+    g.addColorStop(0, "rgb(255,252,246)");
+    g.addColorStop(0.38, "rgb(196,184,168)");
+    g.addColorStop(0.72, "rgb(78,62,48)");
+    g.addColorStop(1, "rgb(22,16,12)");
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  ctx.globalCompositeOperation = "screen";
+  var spec = ctx.createRadialGradient(-radius * 0.34, -radius * 0.4, radius * 0.02, -radius * 0.28, -radius * 0.34, radius * 0.58);
+  spec.addColorStop(0, "rgba(255,255,255,0.72)");
+  spec.addColorStop(0.35, "rgba(255,255,255,0.16)");
+  spec.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = spec;
+  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  ctx.restore();
 }
 
 function seedRand(id) {
@@ -73,13 +131,7 @@ function styleLine(ctx, r, color) {
 }
 
 function fillInk(ctx, r, obj) {
-  ctx.fillStyle = paperWash(ctx, r, obj.paper);
-  ctx.fill();
-  ctx.strokeStyle = obj.ink;
-  ctx.lineWidth = glyphWidth(r);
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.stroke();
+  fillTone(ctx, r, obj.paper);
 }
 
 function smoothClosed(ctx, r, pts) {
@@ -102,9 +154,8 @@ function smoothClosed(ctx, r, pts) {
 function paintDisc(ctx, r, obj) {
   ctx.beginPath();
   ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
-  ctx.fillStyle = paperWash(ctx, r, obj.paper);
+  ctx.fillStyle = obj.paper;
   ctx.fill();
-  strokeCircle(ctx, r * 0.96, rimOf(obj), glyphWidth(r));
 }
 
 function star4(ctx, len) {
@@ -707,70 +758,97 @@ var PAINTERS = {
   },
 
   person: function (ctx, r, obj) {
-    styleLine(ctx, r, obj.ink);
+    var skin = "#e0b08e";
+    var hair = "#3a2a22";
+    var shirt = "#f4f0e8";
+    var cloth = "#3e4c5e";
+    var shoe = "#241e1c";
+    function solid(hex) {
+      fillTone(ctx, r, hex);
+    }
     function leg(sign) {
       ctx.beginPath();
-      ctx.moveTo(sign * r * 0.035, r * 0.1);
-      ctx.lineTo(sign * r * 0.13, r * 0.1);
-      ctx.quadraticCurveTo(sign * r * 0.16, r * 0.48, sign * r * 0.15, r * 0.68);
-      ctx.quadraticCurveTo(sign * r * 0.2, r * 0.78, sign * r * 0.22, r * 0.82);
-      ctx.lineTo(sign * r * 0.04, r * 0.82);
-      ctx.quadraticCurveTo(sign * r * 0.045, r * 0.48, sign * r * 0.035, r * 0.1);
+      ctx.moveTo(sign * r * 0.03, r * 0.08);
+      ctx.lineTo(sign * r * 0.12, r * 0.08);
+      ctx.quadraticCurveTo(sign * r * 0.14, r * 0.42, sign * r * 0.13, r * 0.66);
+      ctx.lineTo(sign * r * 0.04, r * 0.66);
+      ctx.quadraticCurveTo(sign * r * 0.035, r * 0.4, sign * r * 0.03, r * 0.08);
       ctx.closePath();
-      fillInk(ctx, r, obj);
+      solid(cloth);
+    }
+    function shoeOf(sign) {
+      ctx.beginPath();
+      ctx.moveTo(sign * r * 0.03, r * 0.64);
+      ctx.lineTo(sign * r * 0.14, r * 0.64);
+      ctx.quadraticCurveTo(sign * r * 0.2, r * 0.7, sign * r * 0.2, r * 0.76);
+      ctx.lineTo(sign * r * 0.03, r * 0.78);
+      ctx.closePath();
+      solid(shoe);
     }
     function arm(sign) {
       ctx.beginPath();
-      ctx.moveTo(sign * r * 0.12, -r * 0.4);
-      ctx.quadraticCurveTo(sign * r * 0.28, -r * 0.2, sign * r * 0.22, r * 0.04);
-      ctx.quadraticCurveTo(sign * r * 0.2, r * 0.12, sign * r * 0.14, r * 0.08);
-      ctx.quadraticCurveTo(sign * r * 0.16, -r * 0.16, sign * r * 0.07, -r * 0.38);
+      ctx.moveTo(sign * r * 0.14, -r * 0.4);
+      ctx.quadraticCurveTo(sign * r * 0.26, -r * 0.16, sign * r * 0.2, r * 0.02);
+      ctx.lineTo(sign * r * 0.13, r * 0.0);
+      ctx.quadraticCurveTo(sign * r * 0.16, -r * 0.16, sign * r * 0.08, -r * 0.38);
       ctx.closePath();
-      fillInk(ctx, r, obj);
+      solid(shirt);
+      ctx.beginPath();
+      ctx.ellipse(sign * r * 0.175, r * 0.045, r * 0.035, r * 0.028, 0.4 * sign, 0, Math.PI * 2);
+      solid(skin);
     }
     leg(-1);
     leg(1);
+    shoeOf(-1);
+    shoeOf(1);
     arm(-1);
     arm(1);
     ctx.beginPath();
-    ctx.moveTo(-r * 0.2, -r * 0.44);
-    ctx.quadraticCurveTo(0, -r * 0.54, r * 0.2, -r * 0.44);
-    ctx.bezierCurveTo(r * 0.16, -r * 0.22, r * 0.12, -r * 0.02, r * 0.11, r * 0.04);
-    ctx.quadraticCurveTo(r * 0.15, r * 0.14, r * 0.13, r * 0.16);
-    ctx.lineTo(-r * 0.13, r * 0.16);
-    ctx.quadraticCurveTo(-r * 0.15, r * 0.14, -r * 0.11, r * 0.04);
-    ctx.bezierCurveTo(-r * 0.12, -r * 0.02, -r * 0.16, -r * 0.22, -r * 0.2, -r * 0.44);
+    ctx.moveTo(-r * 0.17, -r * 0.44);
+    ctx.quadraticCurveTo(0, -r * 0.52, r * 0.17, -r * 0.44);
+    ctx.bezierCurveTo(r * 0.15, -r * 0.18, r * 0.11, r * 0.0, r * 0.1, r * 0.1);
+    ctx.lineTo(-r * 0.1, r * 0.1);
+    ctx.bezierCurveTo(-r * 0.11, r * 0.0, -r * 0.15, -r * 0.18, -r * 0.17, -r * 0.44);
     ctx.closePath();
-    fillInk(ctx, r, obj);
+    solid(shirt);
     ctx.beginPath();
-    ctx.roundRect(-r * 0.04, -r * 0.58, r * 0.08, r * 0.16, r * 0.03);
-    fillInk(ctx, r, obj);
+    ctx.roundRect(-r * 0.032, -r * 0.55, r * 0.064, r * 0.12, r * 0.02);
+    solid(skin);
     ctx.beginPath();
-    ctx.arc(0, -r * 0.72, r * 0.15, 0, Math.PI * 2);
-    fillInk(ctx, r, obj);
+    ctx.ellipse(-r * 0.112, -r * 0.66, r * 0.018, r * 0.03, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.112, -r * 0.66, r * 0.018, r * 0.03, 0, 0, Math.PI * 2);
+    solid(skin);
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.67, r * 0.115, 0, Math.PI * 2);
+    solid(skin);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(0, -r * 0.72, r * 0.15, 0, Math.PI * 2);
+    ctx.arc(0, -r * 0.67, r * 0.115, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = obj.ink;
+    ctx.fillStyle = hair;
     ctx.beginPath();
-    ctx.moveTo(-r * 0.18, -r * 0.74);
-    ctx.quadraticCurveTo(0, -r * 0.86, r * 0.18, -r * 0.74);
-    ctx.lineTo(r * 0.2, -r * 0.96);
-    ctx.lineTo(-r * 0.2, -r * 0.96);
-    ctx.closePath();
+    ctx.moveTo(-r * 0.13, -r * 0.66);
+    ctx.quadraticCurveTo(-r * 0.08, -r * 0.74, 0, -r * 0.72);
+    ctx.quadraticCurveTo(r * 0.08, -r * 0.74, r * 0.13, -r * 0.66);
+    ctx.lineTo(r * 0.14, -r * 0.86);
+    ctx.lineTo(-r * 0.14, -r * 0.86);
     ctx.fill();
     ctx.restore();
-    ctx.beginPath();
-    ctx.arc(0, -r * 0.72, r * 0.15, 0, Math.PI * 2);
-    ctx.stroke();
     if (r > 22) {
-      ctx.fillStyle = obj.ink;
-      var eye = Math.max(1.15, r * 0.022);
+      ctx.fillStyle = "#2a211c";
+      var eye = Math.max(0.9, r * 0.011);
       ctx.beginPath();
-      ctx.arc(-r * 0.05, -r * 0.69, eye, 0, Math.PI * 2);
-      ctx.arc(r * 0.05, -r * 0.69, eye, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.04, -r * 0.655, eye * 1.1, eye * 1.25, 0, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.04, -r * 0.655, eye * 1.1, eye * 1.25, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = hair;
+      ctx.lineWidth = Math.max(0.7, r * 0.01);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.062, -r * 0.69);
+      ctx.quadraticCurveTo(-r * 0.04, -r * 0.705, -r * 0.016, -r * 0.688);
+      ctx.moveTo(r * 0.062, -r * 0.69);
+      ctx.quadraticCurveTo(r * 0.04, -r * 0.705, r * 0.016, -r * 0.688);
+      ctx.stroke();
     }
   },
 
@@ -939,9 +1017,20 @@ var PAINTERS = {
     ctx.quadraticCurveTo(r * 0.34, r * 0.16, r * 0.4, r * 0.05);
     ctx.closePath();
     fillInk(ctx, r, obj);
+    ctx.save();
+    body();
+    ctx.clip();
+    ctx.globalCompositeOperation = "multiply";
+    var dorsal = ctx.createLinearGradient(0, -r * 0.22, 0, r * 0.16);
+    dorsal.addColorStop(0, "rgb(46, 78, 102)");
+    dorsal.addColorStop(0.55, "rgb(255,255,255)");
+    dorsal.addColorStop(1, "rgb(236, 242, 246)");
+    ctx.fillStyle = dorsal;
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.restore();
     ctx.beginPath();
     ctx.arc(r * 0.64, -r * 0.02, Math.max(1.3, r * 0.025), 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,248,236,0.95)";
+    ctx.fillStyle = "rgba(20, 28, 34, 0.85)";
     ctx.fill();
   },
 
@@ -1070,7 +1159,14 @@ var PAINTERS = {
     ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
     ctx.clip();
     if (obj.tone === "earth") {
-      ctx.fillStyle = "rgba(232, 220, 190, 0.94)";
+      ctx.fillStyle = "#1a6498";
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      var sea = ctx.createRadialGradient(-r * 0.2, -r * 0.15, r * 0.05, r * 0.1, r * 0.05, r);
+      sea.addColorStop(0, "rgba(120, 198, 220, 0.35)");
+      sea.addColorStop(1, "rgba(8, 36, 72, 0.4)");
+      ctx.fillStyle = sea;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillStyle = "#6f8f45";
       ctx.beginPath();
       ctx.moveTo(-r * 0.2, -r * 0.58);
       ctx.bezierCurveTo(-r * 0.5, -r * 0.54, -r * 0.54, -r * 0.24, -r * 0.36, -r * 0.06);
@@ -1104,6 +1200,24 @@ var PAINTERS = {
       ctx.beginPath();
       ctx.ellipse(-r * 0.06, -r * 0.68, r * 0.055, r * 0.038, -0.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#c6a56a";
+      ctx.beginPath();
+      ctx.ellipse(r * 0.16, r * 0.02, r * 0.1, r * 0.06, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.84, r * 0.26, r * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.86, r * 0.2, r * 0.055, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.42)";
+      var clouds = [[-0.32, -0.22, 0.2, 0.06], [0.22, -0.42, 0.16, 0.045], [0.28, 0.12, 0.18, 0.05], [-0.08, 0.22, 0.14, 0.04], [0.08, -0.12, 0.1, 0.035]];
+      for (var cl = 0; cl < clouds.length; cl++) {
+        ctx.beginPath();
+        ctx.ellipse(clouds[cl][0] * r, clouds[cl][1] * r, clouds[cl][2] * r, clouds[cl][3] * r, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (obj.tone === "mars") {
       ctx.fillStyle = "rgba(255,248,236,0.82)";
       ctx.beginPath();
@@ -1123,16 +1237,17 @@ var PAINTERS = {
         var cy = craters[c][1] * r;
         var cr = craters[c][2] * r;
         ctx.beginPath();
-        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(70, 64, 56, 0.28)";
+        ctx.arc(cx + cr * 0.16, cy + cr * 0.18, cr, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(36, 32, 28, 0.55)";
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(cx - cr * 0.18, cy - cr * 0.18, cr * 0.68, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,250,242,0.28)";
+        ctx.arc(cx, cy, cr * 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(120, 112, 102, 0.4)";
         ctx.fill();
-        ctx.strokeStyle = "rgba(80,74,66,0.55)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx - cr * 0.22, cy - cr * 0.24, cr * 0.48, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,250,242,0.5)";
+        ctx.fill();
       }
     } else if (obj.tone === "jupiter") {
       var bands = [
@@ -1188,19 +1303,27 @@ var PAINTERS = {
       ctx.stroke();
     } else if (obj.tone === "sun" || obj.tone === "giant") {
       if (obj.tone === "sun") {
-        ctx.strokeStyle = "rgba(160, 80, 20, 0.35)";
-        ctx.lineWidth = glyphWidth(r);
-        for (var k = 0; k < 14; k++) {
-          var a = (k / 14) * Math.PI * 2;
+        ctx.fillStyle = "#f2b033";
+        ctx.fillRect(-r, -r, r * 2, r * 2);
+        var hot = ctx.createRadialGradient(-r * 0.15, -r * 0.18, r * 0.05, 0, 0, r * 0.95);
+        hot.addColorStop(0, "rgba(255, 250, 220, 0.85)");
+        hot.addColorStop(0.45, "rgba(255, 196, 70, 0.15)");
+        hot.addColorStop(1, "rgba(140, 40, 8, 0.55)");
+        ctx.fillStyle = hot;
+        ctx.fillRect(-r, -r, r * 2, r * 2);
+        var granules = seedRand("sun-grain");
+        for (var k = 0; k < 42; k++) {
+          var ga = granules() * Math.PI * 2;
+          var gd = Math.sqrt(granules()) * r * 0.8;
           ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58);
-          ctx.lineTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9);
-          ctx.stroke();
+          ctx.arc(Math.cos(ga) * gd, Math.sin(ga) * gd, r * (0.025 + granules() * 0.04), 0, Math.PI * 2);
+          ctx.fillStyle = granules() > 0.55 ? "rgba(255, 236, 190, 0.28)" : "rgba(150, 50, 12, 0.16)";
+          ctx.fill();
         }
       }
       var cells = obj.tone === "giant"
         ? [[-0.2, 0.1, 0.28], [0.22, -0.12, 0.22], [0.05, 0.28, 0.16], [-0.15, -0.28, 0.14]]
-        : [[-0.22, -0.1, 0.16], [0.18, 0.16, 0.12], [0.05, -0.28, 0.1]];
+        : [];
       for (var g = 0; g < cells.length; g++) {
         ctx.beginPath();
         ctx.arc(cells[g][0] * r, cells[g][1] * r, cells[g][2] * r, 0, Math.PI * 2);
@@ -1274,14 +1397,21 @@ var PAINTERS = {
       ctx.fillStyle = "rgba(70, 120, 64, 0.9)";
       ctx.fill();
     }
+    if (obj.tone !== "hole" && obj.tone !== "star") formLight(ctx, r * 0.96, obj.tone === "sun" || obj.tone === "giant");
+    if (obj.tone === "earth") {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(186, 224, 255, 0.55)";
+      ctx.lineWidth = Math.max(1.5, r * 0.03);
+      ctx.stroke();
+    }
     if (obj.tone === "neptune") {
       ctx.beginPath();
       ctx.ellipse(0, r * 0.08, r * 0.78, r * 0.16, -0.35, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(255,248,236,0.4)";
+      ctx.strokeStyle = "rgba(210, 226, 240, 0.45)";
       ctx.lineWidth = Math.max(1, glyphWidth(r) * 0.7);
       ctx.stroke();
     }
-    if (obj.tone !== "hole") highlightArc(ctx, r * 0.96);
   },
 
   ring: function (ctx, r, obj) {

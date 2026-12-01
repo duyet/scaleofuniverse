@@ -88,6 +88,24 @@ function drawStage() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
+  if (CAMERA.x > 5) {
+    var starA = Math.max(0, Math.min(1, (CAMERA.x - 5) / 8));
+    var field = seedRand("starfield");
+    ctx.save();
+    for (var s = 0; s < 110; s++) {
+      var sx = field() * w;
+      var sy = field() * h;
+      var bright = field();
+      ctx.globalAlpha = starA * (0.35 + bright * 0.65);
+      ctx.fillStyle = bright > 0.9 ? "#f7f1e4" : "#d5deee";
+      var sr = bright > 0.97 ? 1.7 : 0.9;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   var vmin = Math.min(w, h);
   var comfort = vmin * 0.30;
   var wide = w >= 800;
