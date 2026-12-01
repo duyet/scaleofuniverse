@@ -6,7 +6,10 @@ var STAGE = {
   h: 1,
   wash: [18, 17, 14],
   cx: 0,
-  cy: 0
+  cy: 0,
+  anchorX: null,
+  anchorY: null,
+  settling: false
 };
 
 var BANDS = [
@@ -97,7 +100,16 @@ var PLATE_SKIP = {
   gamma: 1,
   "light-minute": 1,
   au: 1,
-  "light-year": 1
+  "light-year": 1,
+  "moon-orbit": 1,
+  "earth-orbit": 1,
+  "neptune-orbit": 1,
+  heliopause: 1,
+  oort: 1,
+  "andromeda-distance": 1,
+  "sloan-wall": 1,
+  "huge-lqg": 1,
+  "hercules-wall": 1
 };
 
 function plateFor(id) {
@@ -113,7 +125,7 @@ function plateFor(id) {
   img.onerror = function () {
     plate.failed = true;
   };
-  img.src = "img/plates/" + id + ".png?v=5";
+  img.src = "img/plates/" + id + ".png?v=6";
   plates[id] = plate;
   return plate;
 }
@@ -179,6 +191,20 @@ function drawStage() {
   STAGE.cy = cy;
 
   var focusNow = currentFocus();
+  var focusLog = Math.log10(focusNow.metres) - CAMERA.x;
+  var focusPlaced = placeObject(focusNow.ux, focusNow.uy, focusLog, Math.pow(10, focusLog));
+  var anchorX = cx - focusPlaced.x * spread;
+  var anchorY = cy - focusPlaced.y * spread;
+  if (STAGE.anchorX == null || reducedMotion) {
+    STAGE.anchorX = anchorX;
+    STAGE.anchorY = anchorY;
+    STAGE.settling = false;
+  } else {
+    STAGE.anchorX += (anchorX - STAGE.anchorX) * 0.22;
+    STAGE.anchorY += (anchorY - STAGE.anchorY) * 0.22;
+    STAGE.settling = Math.abs(STAGE.anchorX - anchorX) + Math.abs(STAGE.anchorY - anchorY) > 0.6;
+  }
+
   var list = [];
   for (var n = 0; n < OBJECTS.length; n++) {
     var o = OBJECTS[n];
@@ -186,17 +212,13 @@ function drawStage() {
     if (logDiff < -2.7 || logDiff > 1.3) continue;
     var z = Math.pow(10, logDiff);
     var measured = (comfort * Math.pow(10, logDiff)) / 2;
+    if (o.id !== focusNow.id && measured < 13) continue;
     if (measured < 1.2) continue;
     var placed = placeObject(o.ux, o.uy, logDiff, z);
     var radius = o.id === focusNow.id ? measured : measured * placed.persp;
-    var px = cx + placed.x * spread;
-    var py = cy + placed.y * spread;
+    var px = STAGE.anchorX + placed.x * spread;
+    var py = STAGE.anchorY + placed.y * spread;
     var limb = logDiff > 0.18;
-    if (limb) {
-      if (!ringHits(px, py, radius, w, h)) continue;
-    } else if (!circleHits(px, py, radius, w, h)) {
-      continue;
-    }
     var alpha = fadeAlpha(radius);
     if (limb) alpha = Math.max(alpha, 0.55);
     if (alpha < 0.04) continue;
@@ -204,7 +226,7 @@ function drawStage() {
       var rel = (placed.z0 - placed.z) / Math.max(0.5, Math.abs(placed.z0));
       alpha *= Math.max(0.55, Math.min(1, 0.88 + rel * 0.2));
     }
-    list.push({ obj: o, x: px, y: py, r: radius, a: alpha, logDiff: logDiff, limb: limb, depth: placed.z });
+    list.push({ obj: o, x: px, y: py, r: radius, a: alpha, logDiff: logDiff, limb: limb, depth: placed.z, focus: o.id === focusNow.id });
   }
   var limbItems = [];
   for (var li = 0; li < list.length; li++) {
@@ -217,6 +239,12 @@ function drawStage() {
     keepLimb[limbItems[1].obj.id] = 1;
     list = list.filter(function (item) { return !item.limb || keepLimb[item.obj.id]; });
   }
+  parkLimbs(list);
+  settleBodies(list, w, h, wide);
+  list = list.filter(function (item) {
+    if (item.limb) return ringHits(item.x, item.y, item.r, w, h);
+    return circleHits(item.x, item.y, item.r, w, h);
+  });
   list.sort(function (a, b) { return b.depth - a.depth; });
 
   ctx.lineCap = "round";
@@ -234,15 +262,19 @@ function drawStage() {
       ctx.lineWidth = 1.5;
       ctx.stroke();
     } else {
-      ctx.save();
-      ctx.translate(item.x, item.y + item.r * 0.62);
-      ctx.scale(1, 0.22);
-      ctx.beginPath();
-      ctx.arc(0, 0, item.r * 0.7, 0, Math.PI * 2);
-      ctx.fillStyle = "#000";
-      ctx.globalAlpha = 0.22 * item.a;
-      ctx.fill();
-      ctx.restore();
+      var glyph = item.obj.glyph;
+      var airborne = glyph === "disc" || glyph === "spiral" || glyph === "cluster" || glyph === "horizon" || glyph === "ring" || glyph === "point";
+      if (CAMERA.x < 5.2 && !airborne && item.r < vmin * 0.34) {
+        ctx.save();
+        ctx.translate(item.x, item.y + item.r * 0.62);
+        ctx.scale(1, 0.22);
+        ctx.beginPath();
+        ctx.arc(0, 0, item.r * 0.7, 0, Math.PI * 2);
+        ctx.fillStyle = "#000";
+        ctx.globalAlpha = 0.22 * item.a;
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.globalAlpha = item.a;
       var plate = plateFor(item.obj.id);
       if (plate.ready) {
@@ -291,11 +323,106 @@ function drawStage() {
   STAGE.drawn = list;
 }
 
+function parkLimbs(list) {
+  var focus = null;
+  var limbs = [];
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].focus) focus = list[i];
+    if (list[i].limb) limbs.push(list[i]);
+  }
+  if (!focus) return;
+  limbs.sort(function (a, b) { return a.logDiff - b.logDiff; });
+  for (var k = 0; k < limbs.length; k++) {
+    var item = limbs[k];
+    if (item === focus) continue;
+    var dx = item.x - focus.x;
+    var dy = item.y - focus.y;
+    var dist = Math.hypot(dx, dy) || 1;
+    var keep = Math.max(0, item.r - focus.r - 48 - k * 26);
+    if (dist > keep) {
+      item.x = focus.x + (dx / dist) * keep;
+      item.y = focus.y + (dy / dist) * keep;
+    }
+  }
+}
+
+function settleBodies(list, w, h, wide) {
+  var bodies = [];
+  var focus = null;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].limb) continue;
+    bodies.push(list[i]);
+    if (list[i].focus) focus = list[i];
+  }
+  var left = 24;
+  var top = wide ? 148 : 112;
+  var right = wide ? w - 336 : w - 16;
+  var bottom = wide ? h - 86 : h * 0.56;
+  for (var iter = 0; iter < 14; iter++) {
+    for (var a = 0; a < bodies.length; a++) {
+      for (var b = a + 1; b < bodies.length; b++) {
+        var A = bodies[a];
+        var B = bodies[b];
+        var dx = B.x - A.x;
+        var dy = B.y - A.y;
+        var dist = Math.hypot(dx, dy);
+        var big = Math.max(A.r, B.r);
+        var small = Math.min(A.r, B.r);
+        var need = small < big * 0.45 ? big * 0.92 + small + 18 : A.r + B.r + 26;
+        if (dist >= need) continue;
+        if (dist < 0.5) {
+          var ang = a * 2.399 + b + iter;
+          dx = Math.cos(ang);
+          dy = Math.sin(ang);
+          dist = 1;
+        }
+        var ux = dx / dist;
+        var uy = dy / dist;
+        var push = need - dist;
+        if (A === focus) {
+          B.x += ux * push;
+          B.y += uy * push;
+        } else if (B === focus) {
+          A.x -= ux * push;
+          A.y -= uy * push;
+        } else {
+          A.x -= ux * push * 0.5;
+          A.y -= uy * push * 0.5;
+          B.x += ux * push * 0.5;
+          B.y += uy * push * 0.5;
+        }
+      }
+    }
+    for (var k = 0; k < bodies.length; k++) {
+      var item = bodies[k];
+      if (item === focus) continue;
+      var nearStage = item.x > left - item.r - 80 && item.x < right + item.r + 80 && item.y > top - item.r - 80 && item.y < bottom + item.r + 80;
+      if (!nearStage) continue;
+      var pad = Math.min(28, item.r * 0.3);
+      if (item.x < left + pad) item.x = left + pad;
+      if (item.x > right - pad) item.x = right - pad;
+      var minY = top + pad;
+      if (item.r < 100) minY = Math.max(minY, wide ? 176 : 132);
+      if (item.y < minY) item.y = minY;
+      if (item.y > bottom - pad) item.y = bottom - pad;
+    }
+  }
+}
+
 function drawLabels(ctx, list, focus, w, h, wide) {
   var cells = {};
+  var focusItem = null;
+  var limbs = [];
+  for (var fi = 0; fi < list.length; fi++) {
+    if (list[fi].limb) limbs.push(list[fi]);
+    else if (list[fi].obj.id === focus.id) focusItem = list[fi];
+  }
+  limbs.sort(function (a, b) { return a.logDiff - b.logDiff; });
   var labeled = list.filter(function (item) {
-    return !item.limb && item.r > 22 && item.r < Math.min(w, h) * 0.9 && item.a > 0.45;
+    return !item.limb && item.r > 16 && item.r < Math.min(w, h) * 0.9 && item.a > 0.45;
   });
+  if (limbs[0]) labeled.push(limbs[0]);
+  if (limbs[1]) labeled.push(limbs[1]);
   labeled.sort(function (a, b) {
     if (a.obj.id === focus.id) return -1;
     if (b.obj.id === focus.id) return 1;
@@ -309,12 +436,31 @@ function drawLabels(ctx, list, focus, w, h, wide) {
     var item = labeled[i];
     var text = item.obj.name;
     var tw = ctx.measureText(text).width;
-    var spots = [
-      { x: item.x, y: item.y - item.r - 10 },
-      { x: item.x, y: item.y + item.r + 22 },
-      { x: item.x + item.r + tw / 2 + 12, y: item.y + 4 },
-      { x: item.x - item.r - tw / 2 - 12, y: item.y + 4 }
-    ];
+    var spots;
+    if (item.limb && focusItem) {
+      var dx = item.x - focusItem.x;
+      var dy = item.y - focusItem.y;
+      var dist = Math.hypot(dx, dy) || 1;
+      var nx = item.x - (dx / dist) * item.r;
+      var ny = item.y - (dy / dist) * item.r;
+      var ox = nx - focusItem.x;
+      var oy = ny - focusItem.y;
+      var od = Math.hypot(ox, oy) || 1;
+      spots = [
+        { x: nx + (ox / od) * 28, y: ny + (oy / od) * 28 },
+        { x: nx - (oy / od) * 42, y: ny + (ox / od) * 42 }
+      ];
+    } else {
+      spots = [
+        { x: item.x, y: item.y - item.r - 10 },
+        { x: item.x, y: item.y + item.r + 22 },
+        { x: item.x + item.r + tw / 2 + 12, y: item.y + 4 },
+        { x: item.x - item.r - tw / 2 - 12, y: item.y + 4 }
+      ];
+      if (item.y - item.r < 188) {
+        spots = [spots[1], spots[2], spots[3], spots[0]];
+      }
+    }
     var spot = null;
     for (var s = 0; s < spots.length; s++) {
       if (labelBlocked(spots[s].x, spots[s].y, tw, list, item, limitX)) continue;

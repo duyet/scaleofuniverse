@@ -408,7 +408,7 @@ function frame(now) {
   drawStage();
   updateChrome();
   markPips();
-  if (moving || dragging || drifting) {
+  if (moving || dragging || drifting || STAGE.settling) {
     requestAnimationFrame(frame);
   } else {
     loopOn = false;
